@@ -2,6 +2,8 @@
 
 An AI deliberation room. Bring a question, watch two debater agents argue it under a strict enforced protocol, pass a steelman gate before any rebuttal is allowed, and receive a rubric scored verdict from a separate judge.
 
+Deep dive: [ARCHITECTURE.md](ARCHITECTURE.md) explains the shipped system in full: component map, a step by step run, the selection and judging rules, storage, the test suite and its limits, and how to add a question.
+
 ## What it does
 
 - Pick one of three fixture questions and watch a complete debate unfold turn by turn in the browser: Opening Statements, Steelman Round, Rebuttal, Cross-Examination, Closing Statements, Judging, Verdict.
@@ -39,7 +41,7 @@ bash demo.sh
 
 - Node 18+ standard library only (http, fs, path, crypto). Zero npm dependencies, no build step.
 - Plain HTML, CSS, and JavaScript in the browser, using native ES modules with relative imports only. No framework, no bundler.
-- Server sent events for live streaming, with a step plus transcript polling fallback that can complete a full debate on its own.
+- Server sent events for live streaming. If the stream fails, the browser falls back to polling the transcript while the server side run loop continues. A separate step route (POST /api/debates/<id>/step) can drive a full debate on its own without streaming.
 - In memory transcript store by default. Set SETTLE_IT_STORE=file for a JSON file per session store under data/sessions/. Data in the default memory store is lost on server restart.
 
 ## The protocol
@@ -87,11 +89,11 @@ Fixture replays are deterministic by design: the same question produces the iden
 
 - Protocol as code: the 10 state machine, the transition table, and tests that assert phase order, gate ordering on real transcripts, retry caps, and escalation (tests/protocol.test.js, tests/steelman.test.js).
 - The double guard on rebuttal: canTransition in engine/stateMachine.js plus assertGateResolved in engine/phaseHandlers.js, with a test aimed at each layer.
-- Determinism as a feature: no randomness in selection (a stable hash only rotates equally eligible items), expected outcomes pinned in data/fixtures/expectedOutcomes.js, and a determinism test that runs fixtures twice and compares turn text, scorecards, and verdicts.
+- Determinism as a feature: selection is sorting only (strength, tag match score, then bank order; no randomness is called by any selector), expected outcomes pinned in data/fixtures/expectedOutcomes.js, and a determinism test that runs fixtures twice and compares turn text, scorecards, and verdicts. Session ids and timestamps still vary per run unless a test pins them. ARCHITECTURE.md section 5 covers the exact rules, including the exported hashOrder helper that no selector currently uses.
 - Judging you can audit: rubric, weights, adjustments, tie rule, and the margin to confidence table are all local code with boundary tests (tests/judge.test.js), and the verdict reasoning names the criteria that actually separated the sides.
 - Streaming done carefully: turns are stored before broadcast, reconnecting replays the stored record, the client deduplicates by turn id and orders by seq, the run loop is owned by the server rather than one connection, and the polling step path is a full tested fallback.
 - No model in the loop, proven: tests/noModel.test.js replaces global fetch with a throwing counter, runs a full debate end to end, and asserts the counter stayed at zero, then checks that two fresh runs are deep equal and statically scans the shipped source for provider endpoints, keys, and live mode surface.
 
 ## Project layout
 
-See PLAN.md for the full specification (protocol, schemas, API, test plan, build order) and DESIGN.md for the visual specification (debate hall identity, Fraunces and Source Serif 4 and IBM Plex Mono, Chamber Black and Parchment and Brass, single column transcript on a ruled record line). The Build Log at the end of PLAN.md records what was built, test results, and any deviations.
+See ARCHITECTURE.md for how the shipped system works. See PLAN.md for the original specification (protocol, schemas, API, test plan, build order) and DESIGN.md for the visual specification (debate hall identity, Fraunces and Source Serif 4 and IBM Plex Mono, Chamber Black and Parchment and Brass, single column transcript on a ruled record line). The Build Log at the end of PLAN.md records what was built, test results, and any deviations. Note that PLAN.md also describes a live model mode that was removed before shipping; the second Build Log entry records the removal, and there is no live mode in the code.
